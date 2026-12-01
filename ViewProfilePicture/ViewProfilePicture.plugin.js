@@ -70,6 +70,8 @@ var StylesLoader_default = stylesLoader;
 // src/ViewProfilePicture/styles.css
 StylesLoader_default.push(`/* View Profile Button */
 .VPP-Button {
+	border: 0;
+	padding: 0;
 	background: rgb(1 0 1 / 54%);
 	cursor: pointer;
 	display: flex;
@@ -107,7 +109,8 @@ StylesLoader_default.push(`/* View Profile Button */
 	opacity: 0;
 }
 
-.VPP-container:hover .VPP-hover {
+.VPP-container:hover .VPP-hover,
+.VPP-hover:focus-visible {
 	opacity: 1;
 }
 `);
@@ -117,7 +120,6 @@ var add = (array, item, index) => array.toSpliced(index ?? array.length, 0, item
 
 // common/React.jsx
 var useState = /* @__PURE__ */ (() => BdApi.React.useState)();
-var useMemo = /* @__PURE__ */ (() => BdApi.React.useMemo)();
 var React = /* @__PURE__ */ (() => BdApi.React)();
 var React_default = React;
 
@@ -389,15 +391,15 @@ async function getFittedDims(url) {
 	const [err, dims] = await promiseHandler(getImageDimensions(url));
 	return err ? {} : fit(dims);
 }
-var palletHook = getModule(Filters.byStrings("toHexString", "toHsl", "palette"), { searchExports: true }) || {};
+var palletHook = getModule(Filters.byStrings("toHexString", "toHsl", "palette"), { searchExports: true });
 var VPPButton_default = ({ className, user, displayProfile }) => {
 	const [fetching, setFetching] = useState(false);
 	const showOnHover = Settings_default.showOnHover();
-	const colorFromPfp = palletHook(user.getAvatarURL(displayProfile?.guildId, 80))[0];
+	const colorFromPfp = typeof palletHook === "function" ? palletHook(user.getAvatarURL(displayProfile?.guildId, 80))?.[0] : undefined;
 	const handler = async () => {
-		const avatarURL = user.getAvatarURL(displayProfile.guildId, 4096, true);
-		const bannerURL = displayProfile.getBannerURL({ canAnimate: true, size: 4096 });
-		const color = displayProfile.accentColor ?? (displayProfile.primaryColor || colorFromPfp);
+		const avatarURL = user.getAvatarURL(displayProfile?.guildId, 4096, true);
+		const bannerURL = displayProfile?.getBannerURL?.({ canAnimate: true, size: 4096 });
+		const color = displayProfile?.accentColor ?? (displayProfile?.primaryColor || colorFromPfp);
 		const items = [{
 			url: avatarURL,
 			...fit({ width: 4096, height: 4096 })
@@ -407,7 +409,7 @@ var VPPButton_default = ({ className, user, displayProfile }) => {
 			items.push(
 				bannerURL && {
 					url: bannerURL,
-					...await getFittedDims(displayProfile.getBannerURL({ canAnimate: true, size: 20 }))
+					...await getFittedDims(displayProfile?.getBannerURL?.({ canAnimate: true, size: 20 }))
 				}
 			);
 			setFetching(false);
@@ -416,9 +418,12 @@ var VPPButton_default = ({ className, user, displayProfile }) => {
 		MediaViewerModal({ items: items.map((a) => ({ type: "IMAGE", ...a })) });
 	};
 	return /* @__PURE__ */ React_default.createElement(Tooltip_default2, { note: "View profile picture" }, /* @__PURE__ */ React_default.createElement(
-		"div", {
+		"button", {
+			type: "button",
+			"aria-label": "View profile picture",
+			"aria-busy": fetching,
 			onClick: fetching ? null : handler,
-			className: joinClassNames("VPP-Button", className, showOnHover && "VPP-hover")
+			className: joinClassNames("VPP-Button", className, showOnHover && !className?.includes("VPP-float") && "VPP-hover")
 		},
 		fetching ? /* @__PURE__ */ React_default.createElement(Spinner, { type: Spinner.Type.SPINNING_CIRCLE_SIMPLE }) : /* @__PURE__ */ React_default.createElement(ImageIcon, null)
 	));
@@ -448,7 +453,7 @@ var UserProfileBanner = getMangled(Filters.bySource("themeType", "showGifTag", "
 });
 Plugin_default.onStart(() => {
 	after(UserProfileBanner, "Banner", ({ args: [props], ret }) => {
-		if (props.themeType !== "MODAL_V2") return ret;
+		if (props.themeType !== "MODAL_V2" || typeof props.user?.getAvatarURL !== "function") return ret;
 		const isMe = isSelf(props.user);
 		return /* @__PURE__ */ React_default.createElement(React_default.Fragment, null, ret, /* @__PURE__ */ React_default.createElement(
 			ErrorBoundary_default, {
@@ -477,8 +482,10 @@ Plugin_default.onStart(() => {
 		exportsFilter: Filters.byStrings("secondaryColor")
 	}).then((UserProfileModal) => {
 		before(...UserProfileModal, ({ args: [props] }) => {
-			const target2 = useMemo(() => getNestedProp(props.children, paths[props.themeType] || ""), [props]);
-			if (!target2) return Logger.warn("Unsupported themeType", props.themeType);
+			const targetPath = paths[props.themeType];
+			if (!targetPath || typeof props.user?.getAvatarURL !== "function") return;
+			const target2 = getNestedProp(props.children, targetPath);
+			if (!target2?.props?.children) return Logger.warn("Profile button insertion point is missing", props.themeType);
 			props.className = `${props.className} VPP-container`;
 			insertChild(
 				target2,
